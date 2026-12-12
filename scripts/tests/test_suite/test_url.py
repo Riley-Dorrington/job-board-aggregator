@@ -210,6 +210,7 @@ def main():
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
     summary_lines = []
     failures = []
+    blocked = []
     for name, (fetch_fn, slugs) in SAMPLES.items():
         name, alive, total, status = check_ats(name, fetch_fn, slugs)
         note = diagnose(name, status)
@@ -218,19 +219,30 @@ def main():
             line += f"  ({note})"
         print(line)
         summary_lines.append(line)
-        if status in ("PATTERN_BROKEN", "NO_URLS", "BLOCKED"):
+        if status in ("PATTERN_BROKEN", "NO_URLS"):
             failures.append(name)
- 
+        elif status == "BLOCKED":
+            # A Cloudflare challenge on the runner's IP is outside our control,
+            # so it warns instead of failing the job (and sending an email).
+            blocked.append(name)
+
     if summary_path:
         with open(summary_path, "a") as f:
             f.write("\n".join(summary_lines) + "\n")
+
+    if blocked:
+        # Shows as a yellow annotation on the run without failing it.
+        print(f"::warning::Blocked by Cloudflare, skipped: {', '.join(blocked)}")
 
     if failures:
         alert = f"\n[ALERT] investigate before the scrape: {', '.join(failures)}"
         print(alert)
         sys.exit(1)
 
-    print("\nAll ATSs healthy.")
+    if blocked:
+        print("\nAll reachable ATSs healthy.")
+    else:
+        print("\nAll ATSs healthy.")
  
  
 if __name__ == "__main__":
