@@ -141,6 +141,19 @@ def load_companies(filepath):
         return set()
 
 
+def drop_bad_workday_tenants(companies):
+    """Drop Workday slugs whose tenant is an instance name like "wd5" (issue #42).
+
+    The company harvester has produced these, e.g. "wd102|wd1|biteracareers".
+    Workday answers them with HTTP 422, which the fetcher retries and never
+    marks dead, so each one costs three requests every run.
+    """
+    bad = {s for s in companies if re.fullmatch(r"wd\d+", s.split("|")[0])}
+    if bad:
+        print(f"Skipping {len(bad):,} Workday slugs with an instance name as tenant")
+    return companies - bad
+
+
 # ============================================================
 # VERIFY ACTIVE JOBS + FETCH ALL JOBS
 # ============================================================
@@ -1676,7 +1689,7 @@ def main():
     ashby_companies = load_companies(ASHBY_FILE)
     bamboohr_companies = load_companies(BAMBOOHR_FILE)
     lever_companies = load_companies(LEVER_FILE)
-    workday_companies = load_companies(WORKDAY_FILE)
+    workday_companies = drop_bad_workday_tenants(load_companies(WORKDAY_FILE))
     icims_companies = load_companies(ICIMS_FILE)
     paylocity_companies = load_paylocity(PAYLOCITY_FILE)
 
