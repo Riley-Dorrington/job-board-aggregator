@@ -70,7 +70,7 @@ data/
 
 ## Data Pipeline
 
-1. **Scrape**: `scraper.py` fetches jobs from all nine ATS platforms concurrently. Worker counts are tuned per platform to respect each one's rate limits: 50 for Workday, 30 for Greenhouse/Lever/iCIMs, 10 for BambooHR, and 5 for Ashby/Paylocity (the tightest limiters). Join uses 4 workers behind one shared limiter of 10 requests per second, because Join rate-limits all clients together. Workable needs no company list and no workers: one download of its hourly XML feed (`workable.xml`) carries the postings of every Workable customer, and it is parsed as a stream.
+1. **Scrape**: `scraper.py` fetches jobs from all nine ATS platforms concurrently. Worker counts are tuned per platform to respect each one's rate limits: 50 for Workday, 30 for Lever/iCIMs, 10 for BambooHR, and 5 for Ashby/Greenhouse/Paylocity (the tightest limiters). Join uses 4 workers behind one shared limiter of 10 requests per second, because Join rate-limits all clients together. Workable needs no company list and no workers: one download of its hourly XML feed (`workable.xml`) carries the postings of every Workable customer, and it is parsed as a stream.
 2. **Classify**: Each job is tagged with a skill level based on title keywords and flagged if posted by a recruiting agency
 3. **Clean**: Jobs missing titles, URLs, or company info are dropped
 4. **Chunk**: Results are split into ~25k-job gzipped chunks with a manifest file

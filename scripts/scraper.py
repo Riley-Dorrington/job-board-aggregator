@@ -1,5 +1,6 @@
 import requests, threading, json, random, time, re, os, gzip, argparse, html, tempfile
 import xml.etree.ElementTree as ET
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from email.utils import parsedate_to_datetime
@@ -193,7 +194,9 @@ def fetch_company_jobs_greenhouse(slug):
     """Fetch all jobs for a company."""
     try:
         url = f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs"
-        response = requests.get(url, timeout=30)
+        # With 5 workers, at most 5 requests a second: faster clients seem to get blocked
+        time.sleep(1)
+        response = requests.get(url, timeout=10)
 
         if response.status_code == 200:
             data = response.json()
@@ -1361,11 +1364,12 @@ def fetch_all_jobs(companies, fetcher, platform="ATS"):
     active_companies = {}
     failed = 0
     challenged = 0
+    failed_statuses = Counter()
     new_dead = set()
 
     MAX_WORKERS = {
         "bamboohr": 10,
-        "greenhouse": 30,
+        "greenhouse": 5,
         "ashby": 5,
         "lever": 30,
         "workday": 50,
@@ -1391,6 +1395,7 @@ def fetch_all_jobs(companies, fetcher, platform="ATS"):
                 print(f"  [{i}/{len(live_companies)}] {slug}: {len(jobs)} jobs")
             else:
                 failed += 1
+                failed_statuses[status_code] += 1
                 # Only cache permanent failures
                 if status_code in (404, 410):
                     new_dead.add(slug)
@@ -1407,7 +1412,7 @@ def fetch_all_jobs(companies, fetcher, platform="ATS"):
     print(f"\nDETAILED STATS FOR {platform}:")
     print(f"  Companies checked: {len(live_companies)}")
     print(f"  Companies with jobs: {len(active_companies)}")
-    print(f"  Failed/empty: {failed}")
+    print(f"  Failed/empty: {failed} (by status: {dict(failed_statuses)})")
     if challenged:
         print(f"  Blocked by a Cloudflare bot challenge: {challenged:,}")
     print(f"  Newly dead: {len(new_dead)}")
