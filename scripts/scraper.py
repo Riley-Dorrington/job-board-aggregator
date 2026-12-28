@@ -481,7 +481,7 @@ def fetch_company_jobs_workday(slug):
         limit = 20
         retries = 0
         max_retries = 2
-        observed_total = None
+        total = None
 
         while True:
             payload = {
@@ -511,14 +511,11 @@ def fetch_company_jobs_workday(slug):
 
             data = response.json()
             jobs = data.get("jobPostings", [])
-            total = data.get("total", 0)
 
-            # Detect silent blocking / truncation
-            if observed_total is None:
-                observed_total = total
-            elif total != observed_total:
-                # Workday sometimes lies mid-pagination when blocking
-                break
+            # Only the first page's total counts: many tenants send "total": 0
+            # with every later page, along with real jobs.
+            if total is None:
+                total = data.get("total", 0)
 
             if not jobs:
                 break
