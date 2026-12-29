@@ -1,4 +1,4 @@
-import requests, threading, json, random, time, re, os, gzip, argparse, html, tempfile
+import requests, threading, json, random, time, re, os, gzip, argparse, html, tempfile, socket
 import xml.etree.ElementTree as ET
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -565,6 +565,18 @@ def fetch_company_jobs_workday(slug):
 
     except Exception:
         return slug, [], None
+
+
+def icims_is_offline(companies, samples=5):
+    """True when none of a few random career sites has a DNS record. Several are
+    checked, so one company that left iCIMS can't skip the rest."""
+    for slug in random.sample(sorted(companies), min(samples, len(companies))):
+        try:
+            socket.getaddrinfo(f"careers-{slug}.icims.com", 443)
+            return False
+        except (OSError, UnicodeError):
+            continue
+    return bool(companies)
 
 
 def fetch_company_jobs_icims(slug):
@@ -1721,6 +1733,12 @@ def main():
         print("Exiting - no companies loaded!")
         return
 
+    # While iCIMS is offline (issue #86), don't look up every company's site
+    icims_to_fetch = icims_companies
+    if icims_is_offline(icims_companies):
+        print("iCIMS looks offline (no career site resolves), skipping it this run")
+        icims_to_fetch = set()
+
     # Define all platform jobs
     platforms = [
         (greenhouse_companies, fetch_company_jobs_greenhouse, "GREENHOUSE"),
@@ -1728,7 +1746,7 @@ def main():
         (bamboohr_companies, fetch_company_jobs_bamboohr, "BAMBOOHR"),
         (lever_companies, fetch_company_jobs_lever, "LEVER"),
         (workday_companies, fetch_company_jobs_workday, "WORKDAY"),
-        (icims_companies, fetch_company_jobs_icims, "iCIMS"),
+        (icims_to_fetch, fetch_company_jobs_icims, "iCIMS"),
         (paylocity_companies, fetch_company_jobs_paylocity, "PAYLOCITY"),
     ]
 
