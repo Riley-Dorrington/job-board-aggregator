@@ -101,6 +101,8 @@ def collect_sample_urls(fetch_fn, slugs):
             print(f"    no jobs for {slug} (last HTTP status: {status})")
             if fetch_fn is fetch_company_jobs_workday:
                 probe_workday(slug)
+            elif fetch_fn is fetch_company_jobs_icims:
+                probe_icims(slug)
         for job in jobs:
             url = job.get("url")
             if url:
@@ -112,6 +114,30 @@ def collect_sample_urls(fetch_fn, slugs):
  
 # Platforms whose samples were refused by a Cloudflare bot challenge.
 BLOCKED = set()
+
+# Platforms whose samples could not be connected to at all, mapped to the
+# samples that failed that way.
+UNREACHABLE = {}
+
+
+def probe_icims(slug):
+    """One raw request to an iCIMS sample. No connection (DNS failure, refused,
+    timeout) means iCIMS is down, as it has been since 2026-12-17 (issue #86).
+    Any HTTP answer means it is up, so an empty result is ours to look into."""
+    try:
+        resp = requests.get(
+            f"https://careers-{slug}.icims.com/sitemap.xml",
+            headers={"User-Agent": random.choice(USER_AGENTS)},
+            timeout=15,
+        )
+    except (requests.ConnectionError, requests.Timeout) as e:
+        UNREACHABLE.setdefault("iCIMS", set()).add(slug)
+        print(f"    probe {slug}: could not connect ({type(e).__name__})")
+        return
+    except requests.RequestException as e:
+        print(f"    probe {slug}: {e}")
+        return
+    print(f"    probe {slug}: HTTP {resp.status_code}")
 
 
 def probe_workday(slug):
@@ -173,6 +199,9 @@ def check_ats(name, fetch_fn, slugs):
     urls = collect_sample_urls(fetch_fn, slugs)
     if not urls and name in BLOCKED:
         return name, 0, 0, "BLOCKED"
+    if not urls and UNREACHABLE.get(name) == set(slugs):
+        # Every sample failed to connect, not just one company that moved.
+        return name, 0, 0, "OFFLINE"
     if not urls:
         # Extraction produced no URLs at all - parse path may have broken,
         # or every sample company is genuinely empty. Either way, flag it.
@@ -201,6 +230,8 @@ def diagnose(name, status):
         return "The provider API shape likely changed (URL is pass-through)"
     if status == "BLOCKED":
         return "Cloudflare bot challenge on this runner's IP, not a code problem"
+    if status == "OFFLINE":
+        return "Could not connect to any sample, the platform looks down, not a code problem"
     if status == "NO_URLS":
         return "Extraction returned nothing - parse path or all samples empty"
     return ""
@@ -211,6 +242,7 @@ def main():
     summary_lines = []
     failures = []
     blocked = []
+    offline = []
     for name, (fetch_fn, slugs) in SAMPLES.items():
         name, alive, total, status = check_ats(name, fetch_fn, slugs)
         note = diagnose(name, status)
@@ -225,6 +257,9 @@ def main():
             # A Cloudflare challenge on the runner's IP is outside our control,
             # so it warns instead of failing the job (and sending an email).
             blocked.append(name)
+        elif status == "OFFLINE":
+            # Same reasoning: the platform's own outage is not ours to fix.
+            offline.append(name)
 
     if summary_path:
         with open(summary_path, "a") as f:
@@ -233,13 +268,15 @@ def main():
     if blocked:
         # Shows as a yellow annotation on the run without failing it.
         print(f"::warning::Blocked by Cloudflare, skipped: {', '.join(blocked)}")
+    if offline:
+        print(f"::warning::Platform offline, skipped: {', '.join(offline)}")
 
     if failures:
         alert = f"\n[ALERT] investigate before the scrape: {', '.join(failures)}"
         print(alert)
         sys.exit(1)
 
-    if blocked:
+    if blocked or offline:
         print("\nAll reachable ATSs healthy.")
     else:
         print("\nAll ATSs healthy.")
