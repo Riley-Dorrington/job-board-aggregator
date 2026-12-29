@@ -10,6 +10,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -361,6 +362,24 @@ def test_run_looks_up_new_companies_and_drops_gone_ones():
     assert active == {"acme": 1, "newco": 1}, active
     urls = [c[1] for c in client.calls]
     assert "https://join.com/companies/acme" not in urls, "a cached company must not be looked up again"
+
+
+def test_run_asks_for_a_page_number_not_cached():
+    # The CDN answers a page number it has not seen with the current sitemap.
+    # The number is a positive integer: 0, a negative number or text counts as
+    # page 1, which is cached.
+    def handler(method, url, kw):
+        if url == JOIN_SITEMAP_URL:
+            return FakeResponse(text=sitemap("acme"))
+        return FakeResponse(body=gql([job(1)]))
+
+    before = int(time.time() * 1000)
+    _, _, _, client = run_join({"acme": 1}, handler)
+    after = int(time.time() * 1000)
+    params = [kw.get("params") for _, url, kw in client.calls if url == JOIN_SITEMAP_URL]
+    assert len(params) == 1, params
+    page = params[0]["page"]
+    assert isinstance(page, int) and before <= page <= after, params
 
 
 def test_run_keeps_cached_list_when_sitemap_fails():

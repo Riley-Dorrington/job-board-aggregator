@@ -1281,7 +1281,12 @@ def fetch_join_jobs(client=None, cache_path=JOIN_FILE, workers=JOIN_WORKERS):
     cache = load_join_cache(cache_path)
 
     try:
-        response = client.request("GET", JOIN_SITEMAP_URL)
+        # The CDN in front of join.com serves this sitemap from its cache for
+        # days, so companies that opened jobs since then are missing. The
+        # "page" parameter is part of the cache key and the sitemap ignores its
+        # value, so a number not requested before gets the current sitemap.
+        # 0, a negative number or text counts as page 1, which is cached.
+        response = client.request("GET", JOIN_SITEMAP_URL, params={"page": int(time.time() * 1000)})
         if response.status_code != 200:
             raise ValueError(f"HTTP {response.status_code}")
         slugs = parse_join_sitemap(response.text)
