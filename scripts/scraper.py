@@ -1741,11 +1741,15 @@ def main():
     # Workable has no company list: one feed carries every company's postings.
     # Join reads its company list from Join's sitemap, not from a file.
     with ThreadPoolExecutor(max_workers=len(platforms) + 2) as platform_executor:
+        # Workable cuts its feed off after about a minute, too soon when the
+        # download competes with the other platforms, so it finishes first.
+        workable = platform_executor.submit(fetch_workable_jobs)
+        workable.result()
         futures = {
             platform_executor.submit(fetch_all_jobs, companies, fetcher, name): name
             for companies, fetcher, name in platforms
         }
-        futures[platform_executor.submit(fetch_workable_jobs)] = "WORKABLE"
+        futures[workable] = "WORKABLE"
         futures[platform_executor.submit(fetch_join_jobs)] = "JOIN"
 
         for future in as_completed(futures):
