@@ -16,10 +16,7 @@ def get_dedup_key(job):
         if match:
             company = job.get("company", "")
             return f"workday:{company}:{match.group(1)}"
-    if ats == "Paylocity":
-        jid = job.get("id")
-        if jid:
-            return f"paylocity:{jid}"
+    if ats == "Paylocity" and "/Details/" not in url:
         # no job_id: key on company+title so they don't collapse to one listing URL
         return f"paylocity:{job.get('company','')}:{job.get('title','')}"
     if ats == "Join":
