@@ -481,7 +481,7 @@ def fetch_company_jobs_workday(slug):
         limit = 20
         retries = 0
         max_retries = 2
-        observed_total = None
+        total = None
 
         while True:
             payload = {
@@ -491,12 +491,22 @@ def fetch_company_jobs_workday(slug):
                 "searchText": "",
             }
 
-            response = requests.post(
-                api_url,
-                json=payload,
-                headers=headers,
-                timeout=30,
-            )
+            try:
+                response = requests.post(
+                    api_url,
+                    json=payload,
+                    headers=headers,
+                    timeout=30,
+                )
+                data = response.json() if response.status_code == 200 else None
+            except (requests.RequestException, ValueError):
+                # Keep the pages already read. Page 1 is not retried, so
+                # unreachable companies don't slow the run down.
+                if normalized and retries < max_retries:
+                    retries += 1
+                    time.sleep(random.uniform(2.0, 4.0))
+                    continue
+                return slug, normalized, None
 
             if response.status_code != 200:
                 # Since 2026-11-16 Workday's Cloudflare challenges most requests
@@ -509,16 +519,12 @@ def fetch_company_jobs_workday(slug):
                     continue
                 break
 
-            data = response.json()
             jobs = data.get("jobPostings", [])
-            total = data.get("total", 0)
 
-            # Detect silent blocking / truncation
-            if observed_total is None:
-                observed_total = total
-            elif total != observed_total:
-                # Workday sometimes lies mid-pagination when blocking
-                break
+            # Only the first page's total counts: many tenants send "total": 0
+            # with every later page, along with real jobs.
+            if total is None:
+                total = data.get("total", 0)
 
             if not jobs:
                 break
