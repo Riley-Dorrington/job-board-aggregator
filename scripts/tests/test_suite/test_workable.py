@@ -1,7 +1,7 @@
 """
-Offline tests for the Workable feed parser (parse_workable_feed). No network:
-each test parses a small XML document shaped like
-https://www.workable.com/boards/workable.xml.
+Offline tests for the Workable feed parser (parse_workable_feed) and for when
+main() downloads the feed. No network: the parser tests use small XML documents
+shaped like https://www.workable.com/boards/workable.xml.
 
 Run from the repository root:
     python -m scripts.tests.test_suite.test_workable
@@ -9,12 +9,15 @@ Run from the repository root:
 
 import io
 import sys
+import threading
 from datetime import datetime
 from pathlib import Path
+from unittest import mock
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
+import scraper
 from scraper import parse_workable_feed
 
 
@@ -154,6 +157,37 @@ def test_wrong_root_raises():
     raise AssertionError("a document that is not the feed must raise ParseError")
 
 
+def test_feed_is_fetched_before_other_platforms_start():
+    other_started = threading.Event()
+    overlapped = []
+
+    def fake_workable():
+        # Gives another platform the chance to start during the download.
+        overlapped.append(other_started.wait(timeout=0.2))
+        return {"Acme": 1}, [{"ats": "Workable"}]
+
+    def fake_other(*args):
+        other_started.set()
+        return {}, []
+
+    with mock.patch.multiple(
+        scraper,
+        load_companies=lambda path: {"acme"},
+        load_paylocity=lambda path: {"acme"},
+        drop_bad_workday_tenants=lambda companies: companies,
+        fetch_workable_jobs=fake_workable,
+        fetch_all_jobs=fake_other,
+        fetch_join_jobs=fake_other,
+        save_results=mock.DEFAULT,
+    ) as mocks:
+        scraper.main()
+
+    assert overlapped == [False], "another platform started during the Workable download"
+    assert other_started.is_set(), "the other platforms must still run"
+    jobs = mocks["save_results"].call_args.args[2]
+    assert jobs == [{"ats": "Workable"}], jobs
+
+
 def run_unit_tests():
     tests = [
         test_folds_rows_of_one_posting,
@@ -165,6 +199,7 @@ def run_unit_tests():
         test_long_location_keeps_the_count,
         test_cut_short_feed_raises,
         test_wrong_root_raises,
+        test_feed_is_fetched_before_other_platforms_start,
     ]
     passed, failed = 0, []
     for t in tests:
