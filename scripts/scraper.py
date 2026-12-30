@@ -242,15 +242,10 @@ def fetch_company_jobs_greenhouse(slug):
 
 
 def fetch_company_jobs_ashby(slug):
+    """https://api.ashbyhq.com/posting-api/job-board/{slug}"""
     try:
-        url = "https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiJobBoardWithTeams"
-        payload = {
-            "operationName": "ApiJobBoardWithTeams",
-            "variables": {"organizationHostedJobsPageName": slug},
-            "query": "query ApiJobBoardWithTeams($organizationHostedJobsPageName: String!) { jobBoard: jobBoardWithTeams(organizationHostedJobsPageName: $organizationHostedJobsPageName) { jobPostings { id title locationName } } }",
-        }
+        url = f"https://api.ashbyhq.com/posting-api/job-board/{slug}"
         headers = {
-            "Content-Type": "application/json",
             "Accept": "application/json",
             "User-Agent": random.choice(USER_AGENTS),
         }
@@ -260,7 +255,7 @@ def fetch_company_jobs_ashby(slug):
 
         max_retries = 2
         for attempt in range(max_retries + 1):
-            response = requests.post(url, json=payload, headers=headers, timeout=30)
+            response = requests.get(url, headers=headers, timeout=30)
 
             if response.status_code == 200:
                 break
@@ -279,19 +274,29 @@ def fetch_company_jobs_ashby(slug):
         if response.status_code != 200:
             return slug, [], response.status_code
 
-        data = response.json()
-        jobs = (data.get("data") or {}).get("jobBoard") or {}
-        jobs = jobs.get("jobPostings") or []
+        jobs = response.json().get("jobs") or []
+        jobs = [job for job in jobs if job.get("isListed", True)]
 
         if jobs:
             normalized = []
             for job in jobs:
+                location = job.get("location") or "Not specified"
+                # Not isRemote: Ashby also sets that on hybrid jobs.
+                workplace = job.get("workplaceType")
+                if workplace == "Remote":
+                    remote, coords = True, None
+                else:
+                    remote, coords = enrich_location(location)
                 normalized.append(
                     {
                         "company": slug,
                         "company_slug": slug,
                         "title": job.get("title", ""),
-                        "location": job.get("locationName", "Not specified")[:50],
+                        "location": location[:50],
+                        "remote": remote,
+                        "coords": coords,
+                        "workplaceType": "On-site" if workplace == "OnSite" else workplace,
+                        "updated_at": job.get("publishedAt"),
                         "url": f"https://jobs.ashbyhq.com/{slug}/{job.get('id')}",
                         "is_recruiter": is_recruiter_company(slug),
                         "ats": "Ashby",
