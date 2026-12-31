@@ -161,15 +161,7 @@ def drop_bad_workday_tenants(companies):
 
 # API requests for testing in browser console
 """
-fetch("https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiJobBoardWithTeams", {
-  method: "POST",
-  headers: {"Content-Type": "application/json"},
-  body: JSON.stringify({
-    operationName: "ApiJobBoardWithTeams",
-    variables: {organizationHostedJobsPageName: "zip"},
-    query: "query ApiJobBoardWithTeams($organizationHostedJobsPageName: String!) { jobBoard: jobBoardWithTeams(organizationHostedJobsPageName: $organizationHostedJobsPageName) { jobPostings { id title locationName } } }"
-  })
-}).then(r => r.json()).then(console.log)
+fetch("https://api.ashbyhq.com/posting-api/job-board/zip").then(r => r.json()).then(console.log)
 
 fetch("https://{slug}.bamboohr.com/careers/list"){
     method: "GET",
@@ -268,6 +260,10 @@ def fetch_company_jobs_ashby(slug):
                     time.sleep(backoff)
                     headers["User-Agent"] = random.choice(USER_AGENTS)
                     continue
+            if response.status_code == 404:
+                # Closed, or the company turned its public API off and may turn it back
+                # on. Returning 404 would put the board on the dead list.
+                return slug, [], "not found"
             # Non-retryable status
             return slug, [], response.status_code
 

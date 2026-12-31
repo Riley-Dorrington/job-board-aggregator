@@ -76,9 +76,10 @@ def test_retries_a_rate_limit():
     assert (len(jobs), status, len(urls)) == (1, 200, 2)
 
 
-def test_a_closed_board_is_not_retried():
+def test_a_404_is_not_retried_or_reported_as_dead():
+    """fetch_all_jobs puts 404s on the dead list, but a company can turn its public API back on."""
     jobs, status, urls = fetch(FakeResponse(404))
-    assert (jobs, status, len(urls)) == ([], 404, 1)
+    assert (jobs, status, len(urls)) == ([], "not found", 1), (jobs, status, len(urls))
 
 
 def main():
