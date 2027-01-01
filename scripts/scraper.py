@@ -161,15 +161,7 @@ def drop_bad_workday_tenants(companies):
 
 # API requests for testing in browser console
 """
-fetch("https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiJobBoardWithTeams", {
-  method: "POST",
-  headers: {"Content-Type": "application/json"},
-  body: JSON.stringify({
-    operationName: "ApiJobBoardWithTeams",
-    variables: {organizationHostedJobsPageName: "zip"},
-    query: "query ApiJobBoardWithTeams($organizationHostedJobsPageName: String!) { jobBoard: jobBoardWithTeams(organizationHostedJobsPageName: $organizationHostedJobsPageName) { jobPostings { id title locationName } } }"
-  })
-}).then(r => r.json()).then(console.log)
+fetch("https://api.ashbyhq.com/posting-api/job-board/zip").then(r => r.json()).then(console.log)
 
 fetch("https://{slug}.bamboohr.com/careers/list"){
     method: "GET",
@@ -242,15 +234,10 @@ def fetch_company_jobs_greenhouse(slug):
 
 
 def fetch_company_jobs_ashby(slug):
+    """https://api.ashbyhq.com/posting-api/job-board/{slug}"""
     try:
-        url = "https://jobs.ashbyhq.com/api/non-user-graphql?op=ApiJobBoardWithTeams"
-        payload = {
-            "operationName": "ApiJobBoardWithTeams",
-            "variables": {"organizationHostedJobsPageName": slug},
-            "query": "query ApiJobBoardWithTeams($organizationHostedJobsPageName: String!) { jobBoard: jobBoardWithTeams(organizationHostedJobsPageName: $organizationHostedJobsPageName) { jobPostings { id title locationName } } }",
-        }
+        url = f"https://api.ashbyhq.com/posting-api/job-board/{slug}"
         headers = {
-            "Content-Type": "application/json",
             "Accept": "application/json",
             "User-Agent": random.choice(USER_AGENTS),
         }
@@ -260,7 +247,7 @@ def fetch_company_jobs_ashby(slug):
 
         max_retries = 2
         for attempt in range(max_retries + 1):
-            response = requests.post(url, json=payload, headers=headers, timeout=30)
+            response = requests.get(url, headers=headers, timeout=30)
 
             if response.status_code == 200:
                 break
@@ -273,25 +260,39 @@ def fetch_company_jobs_ashby(slug):
                     time.sleep(backoff)
                     headers["User-Agent"] = random.choice(USER_AGENTS)
                     continue
+            if response.status_code == 404:
+                # Closed, or the company turned its public API off and may turn it back
+                # on. Returning 404 would put the board on the dead list.
+                return slug, [], "not found"
             # Non-retryable status
             return slug, [], response.status_code
 
         if response.status_code != 200:
             return slug, [], response.status_code
 
-        data = response.json()
-        jobs = (data.get("data") or {}).get("jobBoard") or {}
-        jobs = jobs.get("jobPostings") or []
+        jobs = response.json().get("jobs") or []
+        jobs = [job for job in jobs if job.get("isListed", True)]
 
         if jobs:
             normalized = []
             for job in jobs:
+                location = job.get("location") or "Not specified"
+                # Not isRemote: Ashby also sets that on hybrid jobs.
+                workplace = job.get("workplaceType")
+                if workplace == "Remote":
+                    remote, coords = True, None
+                else:
+                    remote, coords = enrich_location(location)
                 normalized.append(
                     {
                         "company": slug,
                         "company_slug": slug,
                         "title": job.get("title", ""),
-                        "location": job.get("locationName", "Not specified")[:50],
+                        "location": location[:50],
+                        "remote": remote,
+                        "coords": coords,
+                        "workplaceType": "On-site" if workplace == "OnSite" else workplace,
+                        "updated_at": job.get("publishedAt"),
                         "url": f"https://jobs.ashbyhq.com/{slug}/{job.get('id')}",
                         "is_recruiter": is_recruiter_company(slug),
                         "ats": "Ashby",
